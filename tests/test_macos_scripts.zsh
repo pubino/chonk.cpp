@@ -82,6 +82,12 @@ for c in padded compact compact-mtp2; do
     [[ $out == *"$c: "* ]] && ok "bench plans $c" || bad "bench misses $c" "$out"
 done
 [[ $out != *"$HOME/"* ]] && ok "bench redacts the home directory" || bad "bench leaks the home directory" "$out"
+# the llama-bench baseline is what exposes a throttled run (a first pass decoded at half the rerun's speed)
+[[ $out == *"llama-bench: "*" -p 512 -n 128 "* ]] && ok "bench plans the llama-bench baseline" || bad "bench lacks baseline" "$out"
+# buffer sizes only reach the log at verbosity 4; without it the receipt's buffers_mib came out empty
+[[ $out == *"compact: "*"-lv 4"* ]] && ok "bench runs the server verbose" || bad "bench server not verbose" "$out"
+expect_exit 0 "bench --skip-llama-bench" python3 -I $scripts/bench_nemochonk_metal.py --dry-run --skip-llama-bench
+[[ $out != *"llama-bench: "* ]] && ok "bench skips the baseline on request" || bad "bench ignored --skip-llama-bench" "$out"
 expect_exit 2 "bench rejects unknown config" python3 -I $scripts/bench_nemochonk_metal.py --dry-run --configs nope
 # never the real docs/receipts or build/: a missing model must fail before anything starts or is written
 expect_exit 2 "bench fails without the GGUF" python3 -I $scripts/bench_nemochonk_metal.py --configs padded \

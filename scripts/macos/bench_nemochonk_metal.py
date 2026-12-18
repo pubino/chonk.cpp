@@ -9,6 +9,10 @@ For each configuration a fresh llama-server starts through scripts/macos/run_nem
   pp4096 a 4096-token prompt, 128 generated tokens. The 3090 receipts do not record their 4096-token prompt, so
          this one is built deterministically from the repo's README and LICENSE, and its token SHA-256 is recorded.
 
+Before the configurations, llama-bench measures pp512/tg128 with the compact state as a kernel-level baseline. A
+server decode rate far below it means the machine was not in a steady state (a first pass right after downloading the
+weights ran at half speed while the rerun did not), so each run records the ratio and power/load state around it.
+
 Writes one JSON receipt and keeps each server log. Standard library only.
 """
 
@@ -62,9 +66,11 @@ def redact(s: str) -> str:
     return s.replace(home, "~")
 
 
-def sh(*cmd: str) -> str:
+def sh(*cmd: str, stderr: bool = False, timeout: float = 60) -> str:
+    """Run CMD and return its stdout (plus stderr when asked); empty on failure."""
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout.strip()
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout + (r.stderr if stderr else "")).strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -84,11 +90,23 @@ def http(method: str, url: str, body: dict | None = None, timeout: float = 1800)
         return json.loads(r.read() or b"{}")
 
 
+def power_state() -> dict:
+    """Power source, adapter wattage, battery level and load average: what a throttled run would differ in."""
+    batt = sh("pmset", "-g", "batt")
+    src = re.search(r"'([^']+)'", batt)
+    pct = re.search(r"(\d+)%", batt)
+    watts = re.search(r"Wattage\s*=\s*(\d+)W", sh("pmset", "-g", "ac"))
+    return {
+        "power_source": src.group(1) if src else None,
+        "adapter_watts": int(watts.group(1)) if watts else None,
+        "battery_pct": int(pct.group(1)) if pct else None,
+        "loadavg_1m": round(os.getloadavg()[0], 2),
+    }
+
+
 def host_info(bin_dir: Path) -> dict:
     gpu = sh("system_profiler", "SPDisplaysDataType")
     cores = re.search(r"Total Number of Cores:\s*(\d+)", gpu)
-    batt = sh("pmset", "-g", "batt")
-    src = re.search(r"'([^']+)'", batt)
     return {
         "chip": sh("sysctl", "-n", "machdep.cpu.brand_string"),
         "gpu_cores": int(cores.group(1)) if cores else None,
@@ -96,9 +114,10 @@ def host_info(bin_dir: Path) -> dict:
         "perf_cores": int(sh("sysctl", "-n", "hw.perflevel0.physicalcpu") or 0),
         "macos": f"{sh('sw_vers', '-productVersion')} ({sh('sw_vers', '-buildVersion')})",
         "iogpu_wired_limit_mb": int(sh("sysctl", "-n", "iogpu.wired_limit_mb") or 0),
-        "power_source": src.group(1) if src else None,
+        **power_state(),
         "thermal": sh("pmset", "-g", "therm"),
-        "llama_server_version": redact(sh(str(bin_dir / "llama-server"), "--version") or ""),
+        # llama-server prints its version on stderr
+        "llama_server_version": redact(sh(str(bin_dir / "llama-server"), "--version", stderr=True)),
     }
 
 
@@ -108,7 +127,8 @@ class Server:
     def __init__(self, name: str, cfg: dict, port: int, log: Path, model: Path, draft: Path):
         self.cmd = [str(LAUNCHER), "--gdp3", cfg["gdp3"], "--port", str(port), "--model", str(model)]
         self.cmd += ["--draft", str(draft)] if cfg["draft"] else ["--no-draft"]
-        self.cmd += ["--", "--no-warmup", "--temp", "0", "--seed", str(SEED), "-n", "256"]
+        # -lv 4 so the log carries the buffer sizes the receipt records
+        self.cmd += ["--", "--no-warmup", "--temp", "0", "--seed", str(SEED), "-n", "256", "-lv", "4"]
         self.url = f"http://127.0.0.1:{port}"
         self.log = log
         self.name = name
@@ -193,9 +213,30 @@ def log_signals(log: Path) -> dict:
     }
 
 
-def run_config(name: str, cfg: dict, args, logs: Path, tokens_cache: dict) -> dict:
+def llama_bench_cmd(bin_dir: Path, model: Path) -> list[str]:
+    threads = sh("sysctl", "-n", "hw.perflevel0.physicalcpu") or "8"
+    return [str(bin_dir / "llama-bench"), "-m", str(model), "-ngl", "999", "-fa", "1", "-ctk", "q8_0", "-ctv", "q8_0",
+            "-ub", "512", "-b", "512", "-t", threads, "-p", "512", "-n", "128", "-r", "3", "-o", "json"]
+
+
+def llama_bench(cmd: list[str]) -> dict:
+    """pp512 and tg128 with the compact state, the same KV and batch settings as the launcher."""
+    env = {**os.environ, "LLAMA_NEMOCHONK_GDP3": "compact"}
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=1800)
+    if r.returncode != 0:
+        raise RuntimeError(f"llama-bench exited {r.returncode}: {r.stderr[-400:]}")
+    out: dict = {"command": [redact(c) for c in cmd]}
+    for row in json.loads(r.stdout):
+        key = f"pp{row['n_prompt']}" if row["n_gen"] == 0 else f"tg{row['n_gen']}"
+        out[f"{key}_tps"] = row["avg_ts"]
+        out[f"{key}_stddev"] = row["stddev_ts"]
+    return out
+
+
+def run_config(name: str, cfg: dict, args, logs: Path, tokens_cache: dict, baseline: dict | None = None) -> dict:
     log = logs / f"{name}.log"
-    res: dict = {"config": name, "gdp3": cfg["gdp3"], "draft": cfg["draft"], "log": log.name}
+    res: dict = {"config": name, "gdp3": cfg["gdp3"], "draft": cfg["draft"], "log": log.name,
+                 "state_before": power_state()}
     print(f"[bench] {name}: starting", file=sys.stderr)
     with Server(name, cfg, args.port, log, args.model, args.draft) as srv:
         res["command"] = [redact(c) for c in srv.cmd]
@@ -220,7 +261,13 @@ def run_config(name: str, cfg: dict, args, logs: Path, tokens_cache: dict) -> di
             res["pp4096_prefill_tps_median"] = statistics.median(r["prefill_tps"] for r in pp)
             res["pp4096_tg128_tps_median"] = statistics.median(r["decode_tps"] for r in pp)
         res["peak_rss_gib"] = srv.peak_rss_kib / 2**20
+    res["state_after"] = power_state()
     res.update(log_signals(log))
+    tg = (baseline or {}).get("tg128_tps")
+    if tg and res["warm_decode_tps"]:
+        res["warm_decode_vs_llama_bench_tg128"] = res["warm_decode_tps"] / tg
+        # without a draft the server decodes the same graph llama-bench times, so it should land close to it
+        res["throttle_suspect"] = not cfg["draft"] and res["warm_decode_tps"] < 0.8 * tg
     print(f"[bench] {name}: cold {res['cold_decode_tps']:.2f} tok/s, warm {res['warm_decode_tps'] or 0:.2f} tok/s, "
           f"parity {res['greedy_parity_vs_rtx3090']}", file=sys.stderr)
     return res
@@ -238,6 +285,7 @@ def main() -> int:
     ap.add_argument("--logs", type=Path, default=REPO / "build/bench-logs")
     ap.add_argument("--skip-sha", action="store_true", help="do not hash the GGUFs (about a minute)")
     ap.add_argument("--skip-pp4096", action="store_true")
+    ap.add_argument("--skip-llama-bench", action="store_true", help="do not record the llama-bench baseline")
     ap.add_argument("--dry-run", action="store_true", help="print the plan, start nothing, write nothing")
     args = ap.parse_args()
 
@@ -248,7 +296,10 @@ def main() -> int:
     if not 1 <= args.port <= 65535 or args.samples < 1:
         ap.error("--port must be 1-65535 and --samples >= 1")
 
+    bin_dir = Path(os.environ.get("CHONK_BIN_DIR", REPO / "build/llama.cpp/build-metal/bin"))
     if args.dry_run:
+        if not args.skip_llama_bench:
+            print(f"llama-bench: {' '.join(redact(c) for c in llama_bench_cmd(bin_dir, args.model))}")
         for n in names:
             print(f"{n}: {' '.join(redact(c) for c in Server(n, CONFIGS[n], args.port, Path('-'), args.model, args.draft).cmd)}")
         print(f"receipt -> {redact(str(args.out))}")
@@ -257,7 +308,6 @@ def main() -> int:
     for p in [args.model] + ([args.draft] if any(CONFIGS[n]["draft"] for n in names) else []):
         if not p.is_file():
             ap.error(f"missing {p}")
-    bin_dir = Path(os.environ.get("CHONK_BIN_DIR", REPO / "build/llama.cpp/build-metal/bin"))
     args.logs.mkdir(parents=True, exist_ok=True)
 
     receipt = {
@@ -290,10 +340,18 @@ def main() -> int:
         if args.draft.is_file():
             receipt["draft_sha256"] = sha256_file(args.draft)
 
+    baseline = None
+    if not args.skip_llama_bench:
+        print("[bench] llama-bench pp512/tg128", file=sys.stderr)
+        try:
+            baseline = receipt["llama_bench"] = llama_bench(llama_bench_cmd(bin_dir, args.model))
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as e:
+            receipt["llama_bench"] = {"status": "failed", "error": redact(str(e))}
+
     tokens_cache: dict = {}
     for n in names:
         try:
-            receipt["runs"].append(run_config(n, CONFIGS[n], args, args.logs, tokens_cache))
+            receipt["runs"].append(run_config(n, CONFIGS[n], args, args.logs, tokens_cache, baseline))
         except (RuntimeError, urllib.error.URLError) as e:
             receipt["runs"].append({"config": n, "status": "failed", "error": redact(str(e))})
             print(f"[bench] {n}: FAILED {e}", file=sys.stderr)
