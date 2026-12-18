@@ -1,0 +1,301 @@
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.cpp b/ggml/src/ggml-metal/ggml-metal-device.cpp
+index ec52e3a..9640295 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-device.cpp
+@@ -757,6 +757,27 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_rwkv(ggml_metal_
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_gated_delta_product(ggml_metal_library_t lib, const ggml_tensor * op) {
++    char name[256];
++
++    // S_k = q->ne[0] is split over the 32 lanes of a simdgroup, nk rows per lane
++    const int nk = op->src[0]->ne[0]/32;
++
++    GGML_ASSERT(op->src[0]->ne[0] % 32 == 0 && (nk == 1 || nk == 2 || nk == 4));
++
++    snprintf(name, 256, "kernel_gated_delta_product_%s_%d", ggml_type_name(op->src[0]->type), nk);
++
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) {
++        res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
++    }
++
++    // one simdgroup per value column, 4 columns per threadgroup
++    res.nsg = 4;
++
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_gated_delta_net(ggml_metal_library_t lib, const ggml_tensor * op) {
+     char base[256];
+     char name[256];
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.h b/ggml/src/ggml-metal/ggml-metal-device.h
+index 32ac36e..c627f9c 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.h
++++ b/ggml/src/ggml-metal/ggml-metal-device.h
+@@ -135,6 +135,7 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_ssm_scan
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_ssm_scan_ssd_mma  (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_rwkv              (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_gated_delta_net   (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_gated_delta_product(ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_solve_tri         (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_ext        (ggml_metal_library_t lib, const struct ggml_tensor * op, int nsg, int nxpsg, int r1ptg);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_mma        (ggml_metal_library_t lib, const struct ggml_tensor * op, int nsg, int nt, int rt, bool add);
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.m b/ggml/src/ggml-metal/ggml-metal-device.m
+index f6b1dee..5b9879b 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.m
++++ b/ggml/src/ggml-metal/ggml-metal-device.m
+@@ -2033,6 +2033,14 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+             return true;
+         case GGML_OP_GATED_DELTA_NET:
+             return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_F32 && op->src[2]->ne[0] % 32 == 0;
++        case GGML_OP_GATED_DELTA_PRODUCT:
++            // S_k in {32, 64, 128} over one simdgroup; q, k and v share one type (F32, or BF16 on bfloat devices)
++            return has_simdgroup_reduction &&
++                (op->src[0]->type == GGML_TYPE_F32 || (op->src[0]->type == GGML_TYPE_BF16 && dev->props.has_bfloat)) &&
++                op->src[1]->type == op->src[0]->type && op->src[2]->type == op->src[0]->type &&
++                op->src[3]->type == GGML_TYPE_F32 && op->src[4]->type == GGML_TYPE_F32 && op->src[5]->type == GGML_TYPE_F32 &&
++                (op->src[0]->ne[0] == 32 || op->src[0]->ne[0] == 64 || op->src[0]->ne[0] == 128) &&
++                op->src[5]->nb[0] == sizeof(float);
+         case GGML_OP_SOLVE_TRI:
+             return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_F32;
+         case GGML_OP_MUL_MAT:
+diff --git a/ggml/src/ggml-metal/ggml-metal-impl.h b/ggml/src/ggml-metal/ggml-metal-impl.h
+index 79c0c49..19393ca 100644
+--- a/ggml/src/ggml-metal/ggml-metal-impl.h
++++ b/ggml/src/ggml-metal/ggml-metal-impl.h
+@@ -1068,6 +1068,23 @@ typedef struct {
+     uint64_t nb83;
+ } ggml_metal_kargs_gated_delta_net;
+ 
++// ggml_gated_delta_product: byte strides of q (0), k (1), v (2), g (3), beta (4) and state (5)
++typedef struct {
++    uint64_t nb01, nb02, nb03;
++    uint64_t nb11, nb12, nb13;
++    uint64_t nb21, nb22, nb23;
++    uint64_t nb31, nb32, nb33;
++    uint64_t nb41, nb42, nb43;
++    uint64_t nb51, nb52, nb53;
++    int32_t  H;
++    int32_t  S_v;
++    int32_t  n_tokens;
++    int32_t  n_seqs;
++    int32_t  R;
++    int32_t  n_slots; // snapshots kept after the last n_slots tokens, newest first (slot 0 = final state)
++    float    scale;
++} ggml_metal_kargs_gated_delta_product;
++
+ typedef struct {
+     int32_t  ne00;
+     int32_t  ne01;
+diff --git a/ggml/src/ggml-metal/ggml-metal-ops.cpp b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+index 23405cf..9fb9d46 100644
+--- a/ggml/src/ggml-metal/ggml-metal-ops.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+@@ -381,6 +381,10 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+             {
+                 n_fuse = ggml_metal_op_gated_delta_net(ctx, idx);
+             } break;
++        case GGML_OP_GATED_DELTA_PRODUCT:
++            {
++                n_fuse = ggml_metal_op_gated_delta_product(ctx, idx);
++            } break;
+         case GGML_OP_SOLVE_TRI:
+             {
+                 n_fuse = ggml_metal_op_solve_tri(ctx, idx);
+@@ -2206,6 +2210,61 @@ int ggml_metal_op_gated_delta_net(ggml_metal_op_t ctx, int idx) {
+     return n_fuse;
+ }
+ 
++int ggml_metal_op_gated_delta_product(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++
++    ggml_metal_library_t lib = ctx->lib;
++    ggml_metal_encoder_t enc = ctx->enc;
++
++    const ggml_tensor * q     = op->src[0];
++    const ggml_tensor * k     = op->src[1];
++    const ggml_tensor * v     = op->src[2];
++    const ggml_tensor * g     = op->src[3];
++    const ggml_tensor * beta  = op->src[4];
++    const ggml_tensor * state = op->src[5];
++
++    const int32_t H        = q->ne[1];
++    const int32_t n_tokens = q->ne[2];
++    const int32_t n_seqs   = q->ne[3];
++    const int32_t S_v      = v->ne[0];
++
++    ggml_metal_kargs_gated_delta_product args = {
++        /*.nb01 =*/ q->nb[1],     /*.nb02 =*/ q->nb[2],     /*.nb03 =*/ q->nb[3],
++        /*.nb11 =*/ k->nb[1],     /*.nb12 =*/ k->nb[2],     /*.nb13 =*/ k->nb[3],
++        /*.nb21 =*/ v->nb[1],     /*.nb22 =*/ v->nb[2],     /*.nb23 =*/ v->nb[3],
++        /*.nb31 =*/ g->nb[1],     /*.nb32 =*/ g->nb[2],     /*.nb33 =*/ g->nb[3],
++        /*.nb41 =*/ beta->nb[1],  /*.nb42 =*/ beta->nb[2],  /*.nb43 =*/ beta->nb[3],
++        /*.nb51 =*/ state->nb[1], /*.nb52 =*/ state->nb[2], /*.nb53 =*/ state->nb[3],
++        /*.H        =*/ H,
++        /*.S_v      =*/ S_v,
++        /*.n_tokens =*/ n_tokens,
++        /*.n_seqs   =*/ n_seqs,
++        /*.R        =*/ ggml_get_op_params_i32(op, 0),
++        /*.n_slots  =*/ std::max(1, ggml_get_op_params_i32(op, 1)), // 0 before the snapshot op param (patch 06)
++        /*.scale    =*/ 1.0f/sqrtf((float) q->ne[0]),
++    };
++
++    auto pipeline = ggml_metal_library_get_pipeline_gated_delta_product(lib, op);
++
++    int ida = 0;
++
++    ggml_metal_encoder_set_pipeline(enc, pipeline);
++    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args),             ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(q),     ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(k),     ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(v),     ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(g),     ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(beta),  ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(state), ida++);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),    ida++);
++
++    const int nsg = pipeline.nsg;
++
++    ggml_metal_encoder_dispatch_threadgroups(enc, (S_v + nsg - 1)/nsg, H, n_seqs, 32, nsg, 1);
++
++    return 1;
++}
++
+ int ggml_metal_op_solve_tri(ggml_metal_op_t ctx, int idx) {
+     ggml_tensor * op = ctx->node(idx);
+ 
+diff --git a/ggml/src/ggml-metal/ggml-metal-ops.h b/ggml/src/ggml-metal/ggml-metal-ops.h
+index 2330bff..d0d6f3c 100644
+--- a/ggml/src/ggml-metal/ggml-metal-ops.h
++++ b/ggml/src/ggml-metal/ggml-metal-ops.h
+@@ -75,6 +75,7 @@ int ggml_metal_op_ssm_conv          (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_ssm_scan          (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_rwkv              (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_gated_delta_net   (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_gated_delta_product(ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_solve_tri         (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_set               (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_cpy               (ggml_metal_op_t ctx, int idx);
+diff --git a/ggml/src/ggml-metal/kernels/gated_delta_net.metal b/ggml/src/ggml-metal/kernels/gated_delta_net.metal
+index 8e8e049..7c0c63a 100644
+--- a/ggml/src/ggml-metal/kernels/gated_delta_net.metal
++++ b/ggml/src/ggml-metal/kernels/gated_delta_net.metal
+@@ -324,3 +324,116 @@ template [[host_name("kernel_gated_delta_net_f32_1")]] kernel kernel_gated_delta
+ template [[host_name("kernel_gated_delta_net_f32_2")]] kernel kernel_gated_delta_net_t kernel_gated_delta_net_impl<float2, 2>;
+ template [[host_name("kernel_gated_delta_net_f32_4")]] kernel kernel_gated_delta_net_t kernel_gated_delta_net_impl<float4, 4>;
+ #endif
++
++// gated delta product (ggml_gated_delta_product): NemoChonk GDP with R Householder updates per token on a
++// rectangular [S_k, S_v] state, one decay before update 0 and one read after update R - 1.
++//
++// grid (ceil(S_v/NSG), H, n_seqs), threadgroup (32, NSG): simdgroup sg owns value column NSG*tgpig.x + sg and
++// lane l holds the NK = S_k/32 state values of rows l + 32*j of that column. Every dot product is a lane-local
++// partial sum and one simd_sum. No threadgroup memory and no barriers. The state is read once and written once.
++template<typename T, short NK>
++kernel void kernel_gated_delta_product_impl(
++        constant ggml_metal_kargs_gated_delta_product & args,
++        device const char * q,
++        device const char * k,
++        device const char * v,
++        device const char * g,
++        device const char * b,
++        device const char * s,
++        device       char * dst,
++        uint3  tgpig[[threadgroup_position_in_grid]],
++        ushort tiisg[[thread_index_in_simdgroup]],
++        ushort sgitg[[simdgroup_index_in_threadgroup]],
++        ushort3  ntg[[threads_per_threadgroup]]) {
++    const int col = tgpig.x*ntg.y + sgitg;
++    const int h   = tgpig.y;
++    const int bs  = tgpig.z;
++
++    if (col >= args.S_v) {
++        return;
++    }
++
++    constexpr int S_k = 32*NK;
++
++    float ls[NK];
++
++    device const float * s_in = (device const float *) (s + bs*args.nb53 + h*args.nb52 + col*args.nb51);
++    FOR_UNROLL (short j = 0; j < NK; j++) {
++        ls[j] = s_in[tiisg + 32*j];
++    }
++
++    device const char * q_h = q + bs*args.nb03 + h*args.nb01;
++    device const char * k_h = k + bs*args.nb13 + h*args.nb11;
++    device const char * v_h = v + (ulong) bs*args.n_tokens*args.nb23 + h*args.nb21;
++    device const char * g_h = g + bs*args.nb33 + h*args.nb31;
++    device const char * b_h = b + bs*args.nb43 + h*args.nb41;
++
++    device float * o_h    = (device float *) dst + ((ulong) bs*args.n_tokens*args.H + h)*args.S_v + col;
++    device float * s_base = (device float *) dst + (ulong) args.S_v*args.H*args.n_tokens*args.n_seqs;
++
++    for (int t = 0; t < args.n_tokens; t++) {
++        // one decay per real token, before update 0
++        const float decay = exp(*(device const float *) (g_h + t*args.nb32));
++        FOR_UNROLL (short j = 0; j < NK; j++) {
++            ls[j] *= decay;
++        }
++
++        for (int r = 0; r < args.R; r++) {
++            const ulong i = (ulong) args.R*t + r;
++
++            device const T * k_i = (device const T *) (k_h + i*args.nb12);
++
++            float kr[NK];
++            float dot = 0.0f;
++            FOR_UNROLL (short j = 0; j < NK; j++) {
++                kr[j] = (float) k_i[tiisg + 32*j];
++                dot  += ls[j]*kr[j];
++            }
++            dot = simd_sum(dot);
++
++            // the update stride nb22 and the token stride nb23 of v stay separate
++            const float v_val = (float) ((device const T *) (v_h + t*args.nb23 + r*args.nb22))[col];
++            const float b_val = *(device const float *) (b_h + i*args.nb42);
++
++            // e = beta*(v - S^T k), S += k e^T
++            const float e = b_val*(v_val - dot);
++            FOR_UNROLL (short j = 0; j < NK; j++) {
++                ls[j] += kr[j]*e;
++            }
++        }
++
++        // one read per real token, after update R - 1
++        device const T * q_t = (device const T *) (q_h + t*args.nb02);
++        float y = 0.0f;
++        FOR_UNROLL (short j = 0; j < NK; j++) {
++            y += ls[j]*(float) q_t[tiisg + 32*j];
++        }
++        y = simd_sum(y);
++
++        if (tiisg == 0) {
++            o_h[(ulong) t*args.H*args.S_v] = y*args.scale;
++        }
++
++        // the states are packed contiguously after the reads, [S_k, S_v, H, n_seqs] per slot. One snapshot per
++        // real token after all R updates for the last n_slots tokens; slot 0 is the final state
++        const int slot = args.n_tokens - 1 - t;
++        if (slot < args.n_slots) {
++            device float * s_out = s_base + ((((ulong) slot*args.n_seqs + bs)*args.H + h)*args.S_v + col)*S_k;
++            FOR_UNROLL (short j = 0; j < NK; j++) {
++                s_out[tiisg + 32*j] = ls[j];
++            }
++        }
++    }
++}
++
++typedef decltype(kernel_gated_delta_product_impl<float, 4>) kernel_gated_delta_product_t;
++
++template [[host_name("kernel_gated_delta_product_f32_1")]] kernel kernel_gated_delta_product_t kernel_gated_delta_product_impl<float, 1>;
++template [[host_name("kernel_gated_delta_product_f32_2")]] kernel kernel_gated_delta_product_t kernel_gated_delta_product_impl<float, 2>;
++template [[host_name("kernel_gated_delta_product_f32_4")]] kernel kernel_gated_delta_product_t kernel_gated_delta_product_impl<float, 4>;
++
++#if defined(GGML_METAL_HAS_BF16)
++template [[host_name("kernel_gated_delta_product_bf16_1")]] kernel kernel_gated_delta_product_t kernel_gated_delta_product_impl<bfloat, 1>;
++template [[host_name("kernel_gated_delta_product_bf16_2")]] kernel kernel_gated_delta_product_t kernel_gated_delta_product_impl<bfloat, 2>;
++template [[host_name("kernel_gated_delta_product_bf16_4")]] kernel kernel_gated_delta_product_t kernel_gated_delta_product_impl<bfloat, 4>;
++#endif

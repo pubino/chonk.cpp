@@ -1,0 +1,30 @@
+{
+  "slug": "08_llamacpp_metal_gated_delta_product",
+  "target_repo": "ggml-org/llama.cpp",
+  "target_branch": "master",
+  "verified_base_commit": "9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567 + 05_llamacpp_gdp3_native_op + 06_llamacpp_gdp3_compact_rollback",
+  "patch_file": "08_metal_gated_delta_product.patch",
+  "patch_sha256": "eae48e896890a1ed3e4395029e34bf1197672213cba420ffa0c2c233405f148e",
+  "git_apply_check": "PASS (clean apply + --whitespace=error on 9f7ebbc + 05 and on 9f7ebbc + 05 + 06)",
+  "stacking": "stacked",
+  "depends_on": [
+    "05_llamacpp_gdp3_native_op"
+  ],
+  "optional_depends_on": [
+    "06_llamacpp_gdp3_compact_rollback"
+  ],
+  "touched_files": [
+    "ggml/src/ggml-metal/ggml-metal-device.cpp",
+    "ggml/src/ggml-metal/ggml-metal-device.h",
+    "ggml/src/ggml-metal/ggml-metal-device.m",
+    "ggml/src/ggml-metal/ggml-metal-impl.h",
+    "ggml/src/ggml-metal/ggml-metal-ops.cpp",
+    "ggml/src/ggml-metal/ggml-metal-ops.h",
+    "ggml/src/ggml-metal/kernels/gated_delta_net.metal"
+  ],
+  "additions": 220,
+  "deletions": 0,
+  "verified_on": "Apple M4 Max (40-core GPU), 128 GB, macOS 27.3, Xcode Metal toolchain",
+  "upstream_overlap_check": "No Metal GATED_DELTA_PRODUCT exists upstream (the op itself is introduced by 05).",
+  "recommendation": "Stacked (after 05; snapshot slots exercised once 06 lands)"
+}

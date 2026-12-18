@@ -36,6 +36,7 @@ Every patch below was rebased onto live upstream HEAD, scrubbed of internal lab 
 | `04` | `04_llamacpp_nemochonk_shortcut_moe_overlap` | `ggml-org/llama.cpp` | Standalone (`master` `9f7ebbc`) | 6 files, `+80/-24` | **PASS** | Orthogonal to `#35007` / `#32066` | **Open Day-0** |
 | `05` | `05_llamacpp_gdp3_native_op` | `ggml-org/llama.cpp` | Standalone (`master` `9f7ebbc`) | 14 files, `+613/-21` | **PASS** | Complementary to `#35025` (padded GDN) | **Open Day-0** |
 | `06` | `06_llamacpp_gdp3_compact_rollback` | `ggml-org/llama.cpp` | Stacked on `05` | 8 files, `+74/-28` | **PASS** (on `9f7ebbc + 05`) | Coordinates with `#35025` on `llama-arch.cpp` / `llama-context.cpp` | **Stacked (wait on `05`)** |
+| `08` | `08_llamacpp_metal_gated_delta_product` | `ggml-org/llama.cpp` | Stacked on `05` (snapshot slots from `06`) | 7 files, `+220/-0` | **PASS** (on `9f7ebbc + 05` and `9f7ebbc + 05 + 06`) | None (no Metal GDP upstream) | **Stacked (after `05`)** |
 | `07` | `07_vllm_sm120_sparse_mqa_and_residual_guard` | `vllm-project/vllm` | Stacked on `#75326` (`b4ba5f8532`) | 2 files, `+3/-2` | **PASS** (on `#75326` head; N/A on `main`) | Targets unmerged `#75326`; 2 of 4 legacy hunks obsolete after `228b28c432` | **Stacked / Hold (wait on `#75326` merge + live G4 receipt)** |
 
 ---
