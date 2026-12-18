@@ -1,0 +1,479 @@
+{
+ "schema": "nemochonk-apple-silicon-metal-v1",
+ "mode": "live",
+ "created": "2026-12-18T22:43:17.607226+00:00",
+ "host": {
+  "chip": "Apple M4 Max",
+  "gpu_cores": 40,
+  "memory_gib": 128.0,
+  "perf_cores": 12,
+  "macos": "27.3 (26C62)",
+  "iogpu_wired_limit_mb": 0,
+  "power_source": "AC Power",
+  "adapter_watts": 60,
+  "battery_pct": 30,
+  "loadavg_1m": 2.66,
+  "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+  "llama_server_version": "version: 1.2.0-dev (build 4, commit 3369cd3)\nbuilt with AppleClang 21.0.0.21000503 for Darwin arm64",
+  "thermal_post": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded"
+ },
+ "llama_cpp": {
+  "base_commit": "9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567",
+  "head": "3369cd3cdfe0c0b1db816ff9a8b360549440f490",
+  "patches": [
+   "chonk.cpp patch 08: 08_metal_gated_delta_product.patch",
+   "chonk.cpp patch 06: 06_ggml_nemochonk_gdp3_compact_rollback.patch",
+   "chonk.cpp patch 05: 05_ggml_nemochonk_gdp3_op.patch"
+  ],
+  "llama_server_sha256": "1bcc53a5beb6c05e3257b08934c6dfcef24749a0bf5a941e0a1a0b7d1de7dc76"
+ },
+ "model": "~/models/nemochonk-nano/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+ "draft": "~/models/nemochonk-nano/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf",
+ "protocol": {
+  "short_prompt": "Write a Python function that merges overlapping closed intervals. Include tests.\n\ndef merge(intervals):\n",
+  "short_n_predict": 256,
+  "seed": 35028,
+  "temperature": 0,
+  "samples": 3,
+  "cold": "first request after load, --no-warmup",
+  "pp4096": "4096 tokens of README.md + LICENSE, 128 generated",
+  "endpoint": "/completion",
+  "output_sha256": "sha256 of the response content (UTF-8)",
+  "pp4096_tokens_sha256": "388dc70dd363a6aa51c8e77fdc680610cf18326dc0058f5af04ac276c6ce2ea8"
+ },
+ "rtx3090_reference": {
+  "padded": {
+   "cold_decode_tps": 27.999
+  },
+  "compact": {
+   "cold_decode_tps": 62.946
+  },
+  "compact-mtp2": {
+   "cold_decode_tps": 93.091,
+   "warm_decode_tps": 99.412,
+   "pp4096_prefill_tps": 576.388,
+   "pp4096_tg128_tps": 107.916
+  }
+ },
+ "runs": [
+  {
+   "config": "padded",
+   "gdp3": "padded",
+   "draft": false,
+   "log": "padded.log",
+   "state_before": {
+    "power_source": "AC Power",
+    "adapter_watts": 60,
+    "battery_pct": 30,
+    "loadavg_1m": 2.64
+   },
+   "command": [
+    "~/Downloads/chonk.cpp/scripts/macos/run_nemochonk_metal.zsh",
+    "--gdp3",
+    "padded",
+    "--port",
+    "8091",
+    "--model",
+    "~/models/nemochonk-nano/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+    "--no-draft",
+    "--",
+    "--no-warmup",
+    "--temp",
+    "0",
+    "--seed",
+    "35028",
+    "-n",
+    "256",
+    "-lv",
+    "4"
+   ],
+   "load_s": 4.022919333001482,
+   "short": [
+    {
+     "prompt_n": 20,
+     "prefill_tps": 139.54981230550243,
+     "predicted_n": 256,
+     "decode_tps": 51.10306466080792,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8"
+    },
+    {
+     "prompt_n": 20,
+     "prefill_tps": 181.123326873268,
+     "predicted_n": 256,
+     "decode_tps": 50.99423765114542,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8"
+    },
+    {
+     "prompt_n": 20,
+     "prefill_tps": 181.10856552960672,
+     "predicted_n": 256,
+     "decode_tps": 50.95841793096833,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8"
+    }
+   ],
+   "cold_decode_tps": 51.10306466080792,
+   "warm_decode_tps": 50.976327791056875,
+   "cold_prefill_tps": 139.54981230550243,
+   "all_requests_agree": true,
+   "greedy_output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8",
+   "rtx3090_ref_sha256": "6451aac6c09379f283aa2bea0f21193ff2daa61af5fb646ad27595fff2c81f50",
+   "greedy_parity_vs_rtx3090": false,
+   "pp4096": [
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 498.07918486228397,
+     "predicted_n": 128,
+     "decode_tps": 46.611337418737534,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    },
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 506.97781439834324,
+     "predicted_n": 128,
+     "decode_tps": 49.66501533749529,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    },
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 498.38262912654676,
+     "predicted_n": 128,
+     "decode_tps": 49.22955742627873,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    }
+   ],
+   "pp4096_prefill_tps_median": 498.38262912654676,
+   "pp4096_tg128_tps_median": 49.22955742627873,
+   "peak_rss_gib": 50.3377685546875,
+   "state_after": {
+    "power_source": "AC Power",
+    "adapter_watts": 60,
+    "battery_pct": 29,
+    "loadavg_1m": 3.26
+   },
+   "rollback_clamped_to_zero": false,
+   "gdp_on_cpu": false,
+   "buffers_mib": {
+    "CPU_Mapped model": 816.0,
+    "MTL0_Mapped model": 50075.450000000026,
+    "CPU output": 1.0,
+    "MTL0 KV": 85.0,
+    "MTL0 RS": 54.19,
+    "MTL0 compute": 204.3,
+    "CPU compute": 46.02
+   },
+   "log_sha256": "789ff7212fcc4bf426d313d5097b372884e32945905a18636f45825efcdc02d5",
+   "warm_decode_vs_llama_bench_tg128": 1.014306669977698,
+   "throttle_suspect": false
+  },
+  {
+   "config": "compact",
+   "gdp3": "compact",
+   "draft": false,
+   "log": "compact.log",
+   "state_before": {
+    "power_source": "AC Power",
+    "adapter_watts": 60,
+    "battery_pct": 29,
+    "loadavg_1m": 3.26
+   },
+   "command": [
+    "~/Downloads/chonk.cpp/scripts/macos/run_nemochonk_metal.zsh",
+    "--gdp3",
+    "compact",
+    "--port",
+    "8091",
+    "--model",
+    "~/models/nemochonk-nano/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+    "--no-draft",
+    "--",
+    "--no-warmup",
+    "--temp",
+    "0",
+    "--seed",
+    "35028",
+    "-n",
+    "256",
+    "-lv",
+    "4"
+   ],
+   "load_s": 4.016963207992376,
+   "short": [
+    {
+     "prompt_n": 20,
+     "prefill_tps": 146.77067815391842,
+     "predicted_n": 256,
+     "decode_tps": 49.816334014026324,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8"
+    },
+    {
+     "prompt_n": 20,
+     "prefill_tps": 183.0881477887529,
+     "predicted_n": 256,
+     "decode_tps": 49.80740161426766,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8"
+    },
+    {
+     "prompt_n": 20,
+     "prefill_tps": 181.25957277118698,
+     "predicted_n": 256,
+     "decode_tps": 49.99969608027873,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8"
+    }
+   ],
+   "cold_decode_tps": 49.816334014026324,
+   "warm_decode_tps": 49.9035488472732,
+   "cold_prefill_tps": 146.77067815391842,
+   "all_requests_agree": true,
+   "greedy_output_sha256": "8cffc18d56cd6c23d10f04e3ccd60b6a4793d61656a9b22f11e98e8645dc7be8",
+   "rtx3090_ref_sha256": "0ddeec22439e152d50d3da3d7cc522812427dc7c9bbfafd55de7ec278824f3e7",
+   "greedy_parity_vs_rtx3090": false,
+   "pp4096": [
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 529.2660478026995,
+     "predicted_n": 128,
+     "decode_tps": 48.94117501980769,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    },
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 523.4358297192705,
+     "predicted_n": 128,
+     "decode_tps": 48.940382906473,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    },
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 516.7033568940477,
+     "predicted_n": 128,
+     "decode_tps": 48.73623489176718,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "acceptance_rate_pct": null,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    }
+   ],
+   "pp4096_prefill_tps_median": 523.4358297192705,
+   "pp4096_tg128_tps_median": 48.940382906473,
+   "peak_rss_gib": 50.21922302246094,
+   "state_after": {
+    "power_source": "AC Power",
+    "adapter_watts": 60,
+    "battery_pct": 28,
+    "loadavg_1m": 2.68
+   },
+   "rollback_clamped_to_zero": false,
+   "gdp_on_cpu": false,
+   "buffers_mib": {
+    "CPU_Mapped model": 816.0,
+    "MTL0_Mapped model": 50075.450000000026,
+    "CPU output": 1.0,
+    "MTL0 KV": 85.0,
+    "MTL0 RS": 30.19,
+    "MTL0 compute": 188.3,
+    "CPU compute": 46.02
+   },
+   "log_sha256": "c08cb47ae579268bbcbea5dc28cde68202799c796be97bf8b932063d0e002494",
+   "warm_decode_vs_llama_bench_tg128": 0.9929609417692744,
+   "throttle_suspect": false
+  },
+  {
+   "config": "compact-mtp2",
+   "gdp3": "compact",
+   "draft": true,
+   "log": "compact-mtp2.log",
+   "state_before": {
+    "power_source": "AC Power",
+    "adapter_watts": 60,
+    "battery_pct": 28,
+    "loadavg_1m": 2.68
+   },
+   "command": [
+    "~/Downloads/chonk.cpp/scripts/macos/run_nemochonk_metal.zsh",
+    "--gdp3",
+    "compact",
+    "--port",
+    "8091",
+    "--model",
+    "~/models/nemochonk-nano/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+    "--draft",
+    "~/models/nemochonk-nano/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf",
+    "--",
+    "--no-warmup",
+    "--temp",
+    "0",
+    "--seed",
+    "35028",
+    "-n",
+    "256",
+    "-lv",
+    "4"
+   ],
+   "load_s": 4.0165897920087446,
+   "short": [
+    {
+     "prompt_n": 20,
+     "prefill_tps": 42.568498034399596,
+     "predicted_n": 256,
+     "decode_tps": 61.727857128332936,
+     "draft_n": 218,
+     "draft_n_accepted": 145,
+     "acceptance_rate_pct": 66.5137614678899,
+     "output_sha256": "f622147396ad152c832501f350c9497fd3feca1bec00c31a92527aaf7cdc76ae"
+    },
+    {
+     "prompt_n": 20,
+     "prefill_tps": 175.77627196104797,
+     "predicted_n": 256,
+     "decode_tps": 62.13650146642143,
+     "draft_n": 218,
+     "draft_n_accepted": 145,
+     "acceptance_rate_pct": 66.5137614678899,
+     "output_sha256": "f622147396ad152c832501f350c9497fd3feca1bec00c31a92527aaf7cdc76ae"
+    },
+    {
+     "prompt_n": 20,
+     "prefill_tps": 173.8555955423425,
+     "predicted_n": 256,
+     "decode_tps": 62.32008131426453,
+     "draft_n": 218,
+     "draft_n_accepted": 145,
+     "acceptance_rate_pct": 66.5137614678899,
+     "output_sha256": "f622147396ad152c832501f350c9497fd3feca1bec00c31a92527aaf7cdc76ae"
+    }
+   ],
+   "cold_decode_tps": 61.727857128332936,
+   "warm_decode_tps": 62.228291390342974,
+   "cold_prefill_tps": 42.568498034399596,
+   "all_requests_agree": true,
+   "greedy_output_sha256": "f622147396ad152c832501f350c9497fd3feca1bec00c31a92527aaf7cdc76ae",
+   "rtx3090_ref_sha256": "a3c1796485c1b8a36f1dcf9cb4ddb3fe488540563a0ca344ac8fe0487b016779",
+   "greedy_parity_vs_rtx3090": false,
+   "acceptance_rate_pct": 66.5137614678899,
+   "pp4096": [
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 480.77239089424603,
+     "predicted_n": 128,
+     "decode_tps": 63.95636061114079,
+     "draft_n": 95,
+     "draft_n_accepted": 79,
+     "acceptance_rate_pct": 83.15789473684211,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    },
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 495.0057114184379,
+     "predicted_n": 128,
+     "decode_tps": 68.31890836067434,
+     "draft_n": 95,
+     "draft_n_accepted": 79,
+     "acceptance_rate_pct": 83.15789473684211,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    },
+    {
+     "prompt_n": 4096,
+     "prefill_tps": 495.3372870826654,
+     "predicted_n": 128,
+     "decode_tps": 68.12789375910941,
+     "draft_n": 95,
+     "draft_n_accepted": 79,
+     "acceptance_rate_pct": 83.15789473684211,
+     "output_sha256": "461c1056d18359b4065d5460a69debc5cf1b749b19030bcae722a53b1f82d6bc"
+    }
+   ],
+   "pp4096_prefill_tps_median": 495.0057114184379,
+   "pp4096_tg128_tps_median": 68.12789375910941,
+   "peak_rss_gib": 52.20477294921875,
+   "state_after": {
+    "power_source": "AC Power",
+    "adapter_watts": 60,
+    "battery_pct": 27,
+    "loadavg_1m": 2.67
+   },
+   "rollback_clamped_to_zero": false,
+   "gdp_on_cpu": false,
+   "buffers_mib": {
+    "CPU_Mapped model": 1248.0,
+    "MTL0_Mapped model": 51464.40000000002,
+    "CPU output": 2.0,
+    "MTL0 KV": 105.0,
+    "MTL0 RS": 90.56,
+    "MTL0 compute": 777.16,
+    "CPU compute": 184.08
+   },
+   "log_sha256": "994cba108dc473b5ae1d248b4abfbdfdf5775ad97c2f24187f372e2e089bb81c",
+   "warm_decode_vs_llama_bench_tg128": 1.2381937607834899,
+   "throttle_suspect": false
+  }
+ ],
+ "model_sha256": "e79d2191f53f239f8e136d73a755d0cec24f28c12bf636005b4f5465d9cd474a",
+ "model_sha256_matches_rtx3090": true,
+ "draft_sha256": "62d56f8c3599cdc8299c33f05ce162053ca425027100b1edefb8ef8080f9069e",
+ "llama_bench": {
+  "command": [
+   "~/Downloads/chonk.cpp/build/llama.cpp/build-metal/bin/llama-bench",
+   "-m",
+   "~/models/nemochonk-nano/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+   "-ngl",
+   "999",
+   "-fa",
+   "1",
+   "-ctk",
+   "q8_0",
+   "-ctv",
+   "q8_0",
+   "-ub",
+   "512",
+   "-b",
+   "512",
+   "-t",
+   "12",
+   "-p",
+   "512",
+   "-n",
+   "128",
+   "-r",
+   "3",
+   "-o",
+   "json"
+  ],
+  "pp512_tps": 556.451891,
+  "pp512_stddev": 3.496292,
+  "tg128_tps": 50.257313,
+  "tg128_stddev": 0.11681
+ }
+}

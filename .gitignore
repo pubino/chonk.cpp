@@ -1,0 +1,10 @@
+# llama.cpp checkout and build output from scripts/macos/build_llamacpp_metal.zsh
+build/
+# weights live outside the repo (CHONK_MODEL_DIR)
+*.gguf
+.env*
+!example.env
+node_modules/
+__pycache__/
+*.db
+.DS_Store

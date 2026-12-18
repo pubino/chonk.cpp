@@ -6,7 +6,7 @@ On a short Python prompt, stock `llama.cpp` generated 28.0 tok/s cold. With chon
 
 The native MXFP4 experts stay in system RAM. The test PC had 64 GB of RAM and used up to 21.88 GiB of dedicated VRAM.
 
-[Run on Windows](#windows-quickstart) | [See the benchmarks](#benchmarks) | [Check output quality](#output-checks) | [Try Colab G4](#colab-g4)
+[Run on Windows](#windows-quickstart) | [Run on Apple Silicon](#apple-silicon-quickstart) | [See the benchmarks](#benchmarks) | [Check output quality](#output-checks) | [Try Colab G4](#colab-g4)
 
 | [Watch the terminal demo](release_bundle/viral_kit/nemochonk_3090_108tps_demo.mp4) | [Compare workloads](#benchmarks) |
 | --- | --- |
@@ -35,6 +35,19 @@ The [launcher](release_bundle/run_nemochonk_3090_108tps.ps1) listens on `127.0.0
 
 The notebook targets a 96 GB RTX PRO 6000 Blackwell. The benchmarks below ran on the 3090.
 
+## Apple Silicon quickstart
+
+On a Mac with enough unified memory (96 GB or more without tuning), the whole model and its draft stay on the GPU. The PCIe expert-streaming patches (01 to 04) do not apply there. Patch [08](release_bundle/upstream_prs/08_llamacpp_metal_gated_delta_product/PR_BODY.md) adds the Metal kernel for the compact GDP op, so the 32 mixers and MTP rollback run on the GPU.
+
+```zsh
+make metal-build   # fetch llama.cpp 9f7ebbc, apply 05, 06 and 08, build with Metal
+make metal-test    # 653/653 test-backend-ops cases on MTL0 for the NemoChonk ops
+uvx --from huggingface_hub hf download V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF --local-dir ~/models/nemochonk-nano
+make run           # llama-server on 127.0.0.1:8080, or `make smoke` for one timed request
+```
+
+See [docs/MACOS.md](docs/MACOS.md) for requirements, the memory limit on 64 GB Macs and how the numbers were taken. Results against the 3090 are in [Apple Silicon results](#apple-silicon-results).
+
 ## Benchmarks
 
 I used one RTX 3090, a Ryzen 9 9950X3D2, 64 GB DDR5 and Windows 11. The base was [llama.cpp #35028](https://github.com/ggml-org/llama.cpp/pull/35028) at `80ca635e13fe0baadbb82861e5937b0400ce7ba2`.
@@ -58,6 +71,30 @@ I used one RTX 3090, a Ryzen 9 9950X3D2, 64 GB DDR5 and Windows 11. The base was
 | 8 simultaneous requests | 209.08 tok/s | Total tokens divided by elapsed time, 128 per request |
 
 [Stock and prefetch](docs/receipts/rtx3090_abc_mtp_receipt.json) | [Q4_K_M runs](docs/receipts/rtx3090_arm_d_maxperf_receipt.json) | [Final runs and other workloads](docs/receipts/rtx3090_arm_e_100tps_finisher_receipt.json)
+
+### Apple Silicon results
+
+I used an Apple M4 Max with a 40-core GPU and 128 GB, on macOS 27.3, with llama.cpp `9f7ebbc` and patches 05, 06 and 08. The model is the same file as on the 3090 (SHA-256 checked). `make bench` used the same short prompt, seed and token counts. The whole model stays in unified memory, so nothing streams over PCIe.
+
+| Configuration | M4 Max cold tok/s | M4 Max warm tok/s | RTX 3090 cold tok/s |
+| --- | ---: | ---: | ---: |
+| Padded GDP3 (3090: stock static offload) | 51.10 | 50.98 | 28.00 |
+| Compact GDP3 (3090: with expert cache) | 49.82 | 49.90 | 62.95 |
+| Compact GDP3 with Q3Kout-Q2Kexp MTP-2 (3090: with rollback and GPU argmax) | 61.73 | 62.23 | 93.09 (warm 99.41) |
+
+| Workload | M4 Max | RTX 3090 |
+| --- | ---: | ---: |
+| 4,096 in, 128 out, decode (MTP-2) | 68.13 tok/s | 107.92 tok/s |
+| 4,096 in, prefill (MTP-2) | 495.01 tok/s | 576.39 tok/s |
+| `llama-bench` pp512 / tg128, compact, no draft | 556.45 / 50.26 tok/s | not measured |
+
+- On the 3090, padded and compact differ because stock offload streams experts over PCIe. On the M4 Max both modes run fully on the GPU at the same speed, about 50 tok/s. The decode rate matches `llama-bench` tg128 within 1%.
+- MTP-2 accepted 66.5% of drafted tokens on the short prompt and 83.2% on the 4,096-token prompt. It adds 24% to decode on the short prompt and 39% on the long one.
+- The 3090 receipts did not record their 4,096-token prompt. The Mac run built one from this repo's README and LICENSE and recorded its token hash, so the long-prompt rows are close, not exact.
+- Greedy outputs do not match the 3090 hashes byte for byte. Padded and compact give the same output on Metal, and every repeated request gave the same output. The 3090's own three configurations also gave three different outputs.
+- The Mac ran on a 60 W adapter, which is below what an M4 Max can draw. The battery fell from 30% to 27% during the run. The receipt records power and load before and after each configuration. A first pass, taken straight after the download, decoded at half these rates and was discarded.
+
+[M4 Max receipt](docs/receipts/m4max_metal_receipt.json)
 
 ## Output checks
 
@@ -96,6 +133,7 @@ Five standalone patches target `ggml-org/llama.cpp` `master` (submitted upstream
 | [llama.cpp 04](release_bundle/upstream_prs/04_llamacpp_nemochonk_shortcut_moe_overlap/PR_BODY.md) | Overlap NemoChonk shortcut MoE cache fills with mixer and shared FFN | Patch ready (upstream 1-at-a-time) | [patch](release_bundle/upstream_prs/UPSTREAM_PR_AUDIT.md) |
 | [llama.cpp 05](release_bundle/upstream_prs/05_llamacpp_gdp3_native_op/PR_BODY.md) | Add rectangular `GATED_DELTA_PRODUCT` op and 24 MiB compact state | Patch ready (upstream 1-at-a-time) | [patch](release_bundle/upstream_prs/UPSTREAM_PR_AUDIT.md) |
 | [llama.cpp 06](release_bundle/upstream_prs/06_llamacpp_gdp3_compact_rollback/PR_BODY.md) | Add multi-slot snapshot retention for compact GDP3 rollback | Stacked on 05 | [patch](release_bundle/upstream_prs/06_llamacpp_gdp3_compact_rollback/PR_BODY.md) |
+| [llama.cpp 08](release_bundle/upstream_prs/08_llamacpp_metal_gated_delta_product/PR_BODY.md) | Add the Metal `GATED_DELTA_PRODUCT` kernel (Apple Silicon) | Stacked on 05 | [patch](release_bundle/upstream_prs/08_llamacpp_metal_gated_delta_product/PR_BODY.md) |
 | [vLLM 07](release_bundle/upstream_prs/07_vllm_sm120_sparse_mqa_and_residual_guard/PR_BODY.md) | Enable SM12x Triton sparse MQA and guard SM100-only MNNVL residual fusion | Hold on vLLM #75326 | [patch](release_bundle/upstream_prs/07_vllm_sm120_sparse_mqa_and_residual_guard/PR_BODY.md) |
 
 For v2 I plan to test double-buffered pp4096 prefill and run uncapped 32K/65K LiveCodeBench v6 and cyber evaluations.
