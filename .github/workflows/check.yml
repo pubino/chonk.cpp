@@ -1,0 +1,21 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Linux runner: zsh syntax, script tests in dry-run mode and the patch stack against pinned llama.cpp.
+    # The Metal build and test-backend-ops parity need Apple Silicon and run locally (make metal-build metal-test).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install zsh
+        run: sudo apt-get update -q && sudo apt-get install -y -q zsh
+      - name: make check
+        run: make check
