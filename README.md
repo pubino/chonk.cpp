@@ -6,7 +6,7 @@ On a short Python prompt, stock `llama.cpp` generated 28.0 tok/s cold. With chon
 
 The native MXFP4 experts stay in system RAM. The test PC had 64 GB of RAM and used up to 21.88 GiB of dedicated VRAM.
 
-[Run on Windows](#windows-quickstart) | [See the benchmarks](#benchmarks) | [Check output quality](#output-checks) | [Try Colab G4](#colab-g4)
+[Run on Windows](#windows-quickstart) | [Run on Apple Silicon](#apple-silicon-quickstart) | [See the benchmarks](#benchmarks) | [Check output quality](#output-checks) | [Try Colab G4](#colab-g4)
 
 | [Watch the terminal demo](release_bundle/viral_kit/nemochonk_3090_108tps_demo.mp4) | [Compare workloads](#benchmarks) |
 | --- | --- |
@@ -34,6 +34,19 @@ The [launcher](release_bundle/run_nemochonk_3090_108tps.ps1) listens on `127.0.0
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/V3sr/chonk.cpp/blob/main/release_bundle/colab_g4_nemochonk_nano.ipynb) [G4 setup guide](release_bundle/COLAB_G4_GUIDE.md) | [Notebook](release_bundle/colab_g4_nemochonk_nano.ipynb)
 
 The notebook targets a 96 GB RTX PRO 6000 Blackwell. The benchmarks below ran on the 3090.
+
+## Apple Silicon quickstart
+
+On a Mac with enough unified memory (96 GB or more without tuning), the whole model and its draft stay on the GPU. The PCIe expert-streaming patches (01 to 04) do not apply there. Patch [08](release_bundle/upstream_prs/08_llamacpp_metal_gated_delta_product/PR_BODY.md) adds the Metal kernel for the compact GDP op, so the 32 mixers and MTP rollback run on the GPU.
+
+```zsh
+make metal-build   # fetch llama.cpp 9f7ebbc, apply 05, 06 and 08, build with Metal
+make metal-test    # 653/653 test-backend-ops cases on MTL0 for the NemoChonk ops
+uvx --from huggingface_hub hf download V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF --local-dir ~/models/nemochonk-nano
+make run           # llama-server on 127.0.0.1:8080, or `make smoke` for one timed request
+```
+
+See [docs/MACOS.md](docs/MACOS.md) for requirements, the memory limit on 64 GB Macs, and what has been measured so far. End-to-end tok/s on Apple Silicon has not been measured yet.
 
 ## Benchmarks
 
@@ -96,6 +109,7 @@ Five standalone patches target `ggml-org/llama.cpp` `master` (submitted upstream
 | [llama.cpp 04](release_bundle/upstream_prs/04_llamacpp_nemochonk_shortcut_moe_overlap/PR_BODY.md) | Overlap NemoChonk shortcut MoE cache fills with mixer and shared FFN | Patch ready (upstream 1-at-a-time) | [patch](release_bundle/upstream_prs/UPSTREAM_PR_AUDIT.md) |
 | [llama.cpp 05](release_bundle/upstream_prs/05_llamacpp_gdp3_native_op/PR_BODY.md) | Add rectangular `GATED_DELTA_PRODUCT` op and 24 MiB compact state | Patch ready (upstream 1-at-a-time) | [patch](release_bundle/upstream_prs/UPSTREAM_PR_AUDIT.md) |
 | [llama.cpp 06](release_bundle/upstream_prs/06_llamacpp_gdp3_compact_rollback/PR_BODY.md) | Add multi-slot snapshot retention for compact GDP3 rollback | Stacked on 05 | [patch](release_bundle/upstream_prs/06_llamacpp_gdp3_compact_rollback/PR_BODY.md) |
+| [llama.cpp 08](release_bundle/upstream_prs/08_llamacpp_metal_gated_delta_product/PR_BODY.md) | Add the Metal `GATED_DELTA_PRODUCT` kernel (Apple Silicon) | Stacked on 05 | [patch](release_bundle/upstream_prs/08_llamacpp_metal_gated_delta_product/PR_BODY.md) |
 | [vLLM 07](release_bundle/upstream_prs/07_vllm_sm120_sparse_mqa_and_residual_guard/PR_BODY.md) | Enable SM12x Triton sparse MQA and guard SM100-only MNNVL residual fusion | Hold on vLLM #75326 | [patch](release_bundle/upstream_prs/07_vllm_sm120_sparse_mqa_and_residual_guard/PR_BODY.md) |
 
 For v2 I plan to test double-buffered pp4096 prefill and run uncapped 32K/65K LiveCodeBench v6 and cyber evaluations.
