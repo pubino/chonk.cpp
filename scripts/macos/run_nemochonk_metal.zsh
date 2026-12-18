@@ -16,6 +16,7 @@
 #   --jinja          use the model's chat template
 #   --smoke          start the server, send one fixed prompt (temperature 0, seed 35028), print the timings, stop
 #   --dry-run        print the environment and command, start nothing
+#   -- ARGS...       pass the remaining arguments to llama-server unchanged (e.g. -- --no-warmup)
 # Env:   CHONK_MODEL_DIR (default ~/models/nemochonk-nano), CHONK_BIN_DIR, CHONK_SMOKE_TIMEOUT (seconds, default 900)
 set -euo pipefail
 
@@ -24,6 +25,7 @@ source "${0:A:h}/lib.zsh"
 model=$CHONK_MODEL_DIR/$CHONK_MODEL_FILE
 draft=$CHONK_MODEL_DIR/$CHONK_DRAFT_FILE
 use_draft=1 gdp3=compact ctx=16384 host=127.0.0.1 port=8080 jinja=0 smoke=0
+extra=()
 
 need() { (( $2 >= 2 )) || die "$1 needs a value" }
 while (( $# )); do
@@ -39,6 +41,7 @@ while (( $# )); do
         --smoke)    smoke=1 ;;
         --dry-run)  CHONK_DRY_RUN=1 ;;
         -h|--help)  sed -n '2,20p' "$0"; exit 0 ;;
+        --)         shift; extra=("$@"); break ;;
         *)          die "unknown argument: $1" ;;
     esac
     shift
@@ -102,6 +105,8 @@ if (( use_draft )); then
         --spec-draft-n-ubatch 64
     )
 fi
+
+args+=("${extra[@]}")
 
 log "LLAMA_NEMOCHONK_GDP3=$LLAMA_NEMOCHONK_GDP3"
 if (( ! smoke )); then

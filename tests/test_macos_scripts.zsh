@@ -54,6 +54,9 @@ expect_exit 0 "run --no-draft --dry-run" $scripts/run_nemochonk_metal.zsh --no-d
 expect_exit 0 "run --gdp3 padded --dry-run" $scripts/run_nemochonk_metal.zsh --gdp3 padded --dry-run
 [[ $out == *"LLAMA_NEMOCHONK_GDP3=0"* ]] && ok "run --gdp3 padded maps to 0" || bad "run --gdp3 padded" "$out"
 
+expect_exit 0 "run -- passthrough" $scripts/run_nemochonk_metal.zsh --dry-run -- --no-warmup -lv 4
+[[ $out == *"--spec-draft-n-ubatch 64 --no-warmup -lv 4"* ]] && ok "run appends passthrough args last" || bad "run passthrough" "$out"
+
 expect_exit 1 "run rejects --gdp3 foo"         $scripts/run_nemochonk_metal.zsh --gdp3 foo --dry-run
 expect_exit 1 "run rejects --port 99999"       $scripts/run_nemochonk_metal.zsh --port 99999 --dry-run
 expect_exit 1 "run rejects --ctx abc"          $scripts/run_nemochonk_metal.zsh --ctx abc --dry-run
@@ -72,6 +75,18 @@ expect_exit 1 "run fails without the draft GGUF" $scripts/run_nemochonk_metal.zs
 expect_exit 0 "test_metal_ops --dry-run" $scripts/test_metal_ops.zsh --dry-run
 (( $(print -r -- "$out" | grep -c 'test -o') == 7 )) && ok "test_metal_ops covers 7 suites" || bad "test_metal_ops suite count" "$out"
 expect_exit 1 "test_metal_ops fails without binary" $scripts/test_metal_ops.zsh
+
+# benchmark harness: the dry run lists the three configurations and redacts the home directory
+expect_exit 0 "bench --dry-run" python3 -I $scripts/bench_nemochonk_metal.py --dry-run
+for c in padded compact compact-mtp2; do
+    [[ $out == *"$c: "* ]] && ok "bench plans $c" || bad "bench misses $c" "$out"
+done
+[[ $out != *"$HOME/"* ]] && ok "bench redacts the home directory" || bad "bench leaks the home directory" "$out"
+expect_exit 2 "bench rejects unknown config" python3 -I $scripts/bench_nemochonk_metal.py --dry-run --configs nope
+# never the real docs/receipts or build/: a missing model must fail before anything starts or is written
+expect_exit 2 "bench fails without the GGUF" python3 -I $scripts/bench_nemochonk_metal.py --configs padded \
+    --model $tmp/absent.gguf --out $tmp/receipt.json --logs $tmp/bench-logs
+[[ ! -e $tmp/receipt.json && ! -e $tmp/bench-logs ]] && ok "bench writes nothing on bad input" || bad "bench wrote output on bad input"
 
 if [[ $(uname -s) != Darwin ]]; then
     expect_exit 1 "non-macOS refused without override" env -u CHONK_ALLOW_NON_DARWIN $scripts/run_nemochonk_metal.zsh --dry-run
