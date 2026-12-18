@@ -80,7 +80,13 @@ Operator benchmarks on the M4 Max (`test-backend-ops perf -o GATED_DELTA_PRODUCT
 | F32, 512 tokens | 1480.87 |
 | BF16, 512 tokens | 1195.75 |
 
-There is no end-to-end tok/s measurement yet. It needs the 52 GiB of weights. Run `make smoke` and add a receipt under `docs/receipts/` named `m4max_*`.
+End to end, `make bench` measured about 50 tok/s greedy decode without a draft and 62 tok/s with the MTP-2 draft. The comparison with the 3090 is in the README under Apple Silicon results, and the receipt is `docs/receipts/m4max_metal_receipt.json`.
+
+## Benchmarking
+
+`make bench` runs `scripts/macos/bench_nemochonk_metal.py`. It hashes the GGUFs and runs a `llama-bench` pp512/tg128 baseline. Then it starts a fresh server for each configuration (padded, compact, compact with MTP-2) and sends the 3090's short prompt three times and a 4,096-token prompt three times. It writes the receipt after each configuration. It takes about 6 minutes on an M4 Max.
+
+Check `throttle_suspect` in the receipt before publishing. It is true when a configuration without a draft decodes below 80% of the `llama-bench` tg128 rate. The first run on this machine started right after the 52 GiB download, and it decoded at 25 tok/s against 50 tok/s for every later run. Run on AC power, let the machine settle after downloading the weights, and rerun if the flag is set. `--configs`, `--skip-pp4096`, `--skip-llama-bench` and `--out` help with quick checks that should not overwrite the published receipt.
 
 ## Known limits
 

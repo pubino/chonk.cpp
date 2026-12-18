@@ -46,7 +46,7 @@ uvx --from huggingface_hub hf download V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF --
 make run           # llama-server on 127.0.0.1:8080, or `make smoke` for one timed request
 ```
 
-See [docs/MACOS.md](docs/MACOS.md) for requirements, the memory limit on 64 GB Macs, and what has been measured so far. End-to-end tok/s on Apple Silicon has not been measured yet.
+See [docs/MACOS.md](docs/MACOS.md) for requirements, the memory limit on 64 GB Macs and how the numbers were taken. Results against the 3090 are in [Apple Silicon results](#apple-silicon-results).
 
 ## Benchmarks
 
@@ -71,6 +71,30 @@ I used one RTX 3090, a Ryzen 9 9950X3D2, 64 GB DDR5 and Windows 11. The base was
 | 8 simultaneous requests | 209.08 tok/s | Total tokens divided by elapsed time, 128 per request |
 
 [Stock and prefetch](docs/receipts/rtx3090_abc_mtp_receipt.json) | [Q4_K_M runs](docs/receipts/rtx3090_arm_d_maxperf_receipt.json) | [Final runs and other workloads](docs/receipts/rtx3090_arm_e_100tps_finisher_receipt.json)
+
+### Apple Silicon results
+
+I used an Apple M4 Max with a 40-core GPU and 128 GB, on macOS 27.3, with llama.cpp `9f7ebbc` and patches 05, 06 and 08. The model is the same file as on the 3090 (SHA-256 checked). `make bench` used the same short prompt, seed and token counts. The whole model stays in unified memory, so nothing streams over PCIe.
+
+| Configuration | M4 Max cold tok/s | M4 Max warm tok/s | RTX 3090 cold tok/s |
+| --- | ---: | ---: | ---: |
+| Padded GDP3 (3090: stock static offload) | 51.10 | 50.98 | 28.00 |
+| Compact GDP3 (3090: with expert cache) | 49.82 | 49.90 | 62.95 |
+| Compact GDP3 with Q3Kout-Q2Kexp MTP-2 (3090: with rollback and GPU argmax) | 61.73 | 62.23 | 93.09 (warm 99.41) |
+
+| Workload | M4 Max | RTX 3090 |
+| --- | ---: | ---: |
+| 4,096 in, 128 out, decode (MTP-2) | 68.13 tok/s | 107.92 tok/s |
+| 4,096 in, prefill (MTP-2) | 495.01 tok/s | 576.39 tok/s |
+| `llama-bench` pp512 / tg128, compact, no draft | 556.45 / 50.26 tok/s | not measured |
+
+- On the 3090, padded and compact differ because stock offload streams experts over PCIe. On the M4 Max both modes run fully on the GPU at the same speed, about 50 tok/s. The decode rate matches `llama-bench` tg128 within 1%.
+- MTP-2 accepted 66.5% of drafted tokens on the short prompt and 83.2% on the 4,096-token prompt. It adds 24% to decode on the short prompt and 39% on the long one.
+- The 3090 receipts did not record their 4,096-token prompt. The Mac run built one from this repo's README and LICENSE and recorded its token hash, so the long-prompt rows are close, not exact.
+- Greedy outputs do not match the 3090 hashes byte for byte. Padded and compact give the same output on Metal, and every repeated request gave the same output. The 3090's own three configurations also gave three different outputs.
+- The Mac ran on a 60 W adapter, which is below what an M4 Max can draw. The battery fell from 30% to 27% during the run. The receipt records power and load before and after each configuration. A first pass, taken straight after the download, decoded at half these rates and was discarded.
+
+[M4 Max receipt](docs/receipts/m4max_metal_receipt.json)
 
 ## Output checks
 
